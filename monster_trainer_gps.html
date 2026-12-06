@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#172b24">
+<title>몬스터 트레이너 GPS - 팬 프로젝트 프로토타입</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root{color-scheme:dark;--bg:#101a17;--panel:#1c2a25;--line:#35483e;--green:#5cc58a;--muted:#a9b9af}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#f3f7f4;font:15px system-ui,-apple-system,sans-serif}
+header{padding:13px 16px;background:#172720;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line)}
+h1{font-size:18px;margin:0}button{border:0;border-radius:12px;padding:12px 14px;background:#2b4237;color:white;font-weight:700;font-size:14px}
+button.primary{background:#16834f}button:disabled{opacity:.4}
+main{max-width:760px;margin:auto;padding:12px;display:grid;gap:12px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.stat,.panel{background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:12px}.stat small,.muted{color:var(--muted);font-size:12px}.stat b{display:block;font-size:20px;margin-top:3px}
+#map{height:40vh;min-height:260px;border-radius:14px;overflow:hidden;border:1px solid var(--line);background:#26372f}
+.row{display:flex;align-items:center;gap:10px}.spread{justify-content:space-between}.grow{flex:1;min-width:0}
+#dexGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;max-height:340px;overflow:auto}
+.dexitem{border:1px solid var(--line);border-radius:10px;padding:7px;background:#15221d;min-width:0}
+.dexitem img{width:52px;height:52px;object-fit:contain;display:block;margin:auto}.dexitem b{font-size:12px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center}.dexitem small{display:block;text-align:center;color:var(--muted)}
+#encounter{display:none}.encounter-art{height:190px;position:relative;background:radial-gradient(ellipse,#344c40,#182720 70%);border-radius:13px;overflow:hidden}
+#three{width:100%;height:190px;display:block}.pokemon-art{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none}.pokemon-art img{width:145px;height:145px;object-fit:contain;filter:drop-shadow(0 8px 8px #0008)}
+#message{font-size:13px;color:#c8d8ce;min-height:20px}
+input{background:#101a17;color:white;border:1px solid var(--line);padding:10px;border-radius:9px;width:100%}
+.tabs{display:flex;gap:7px}.tabs button{flex:1}.tabs .active{background:#16834f}
+.leaflet-popup-content-wrapper,.leaflet-popup-tip{background:#1c2a25;color:#fff}.leaflet-popup-content{margin:9px}
+@media(min-width:650px){#dexGrid{grid-template-columns:repeat(5,minmax(0,1fr))}#map{height:430px}}
+</style>
+</head>
+<body>
+<header><h1>🌍 몬스터 트레이너 GPS</h1><span class="muted">팬 프로젝트 · 프로토타입</span></header>
+<main>
+ <div class="stats">
+  <div class="stat"><small>트레이너 레벨</small><b id="level">1</b></div>
+  <div class="stat"><small>포획 수</small><b id="caught">0</b></div>
+  <div class="stat"><small>몬스터볼</small><b id="balls">20</b></div>
+ </div>
+ <section class="panel">
+  <div class="row spread"><b>📍 실제 GPS 탐험 지도</b><span class="muted" id="gpsStatus">위치 권한 필요</span></div>
+  <div id="map" style="margin-top:10px"></div>
+  <div class="row" style="margin-top:10px"><button class="primary grow" id="gpsBtn">내 위치 찾기</button><button id="spawnBtn">주변 탐색</button></div>
+  <p class="muted" style="margin:9px 0 0">지도에서 몬스터 마커를 눌러 조우하세요. 위치 권한과 HTTPS 연결이 필요합니다.</p>
+ </section>
+ <section class="panel" id="encounter">
+  <div class="row spread"><b id="encName">야생 몬스터</b><span class="muted" id="encNum">#000</span></div>
+  <div class="encounter-art"><canvas id="three"></canvas><div class="pokemon-art"><img id="encImg" alt="몬스터 이미지"></div></div>
+  <div class="row spread" style="margin-top:10px"><span class="muted" id="encInfo">도감 정보 불러오는 중</span><b id="catchRate">포획률 0%</b></div>
+  <div class="row" style="margin-top:10px"><button class="primary grow" id="throwBtn">🔴 몬스터볼 던지기</button><button id="runBtn">도망</button></div>
+  <div id="message" style="margin-top:8px"></div>
+ </section>
+ <section class="panel">
+  <div class="row spread"><b>📖 전국 도감</b><span class="muted" id="dexCount">0 / 1025</span></div>
+  <div class="row" style="margin:10px 0"><input id="search" placeholder="번호 또는 이름 검색 (예: 25, pikachu)"><button id="allBtn">전체</button></div>
+  <div id="dexGrid"><div class="muted">도감 데이터를 불러오는 중...</div></div>
+ </section>
+ <section class="panel">
+  <b>🧰 게임 정보</b>
+  <p class="muted" style="line-height:1.55;margin-bottom:0">포켓몬 종 목록과 기본 이미지는 PokeAPI에서 불러옵니다. 포획 기록은 이 기기의 브라우저에 저장됩니다. 실제 위치 기반 출현은 게임 프로토타입용 무작위 생성이며, 공식 Pokémon GO 서버나 공식 게임 데이터와 연결되지 않습니다.</p>
+ </section>
+</main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+const $=id=>document.getElementById(id);
+const API='https://pokeapi.co/api/v2/';
+let species=[],caught=new Set(JSON.parse(localStorage.getItem('gpsDexCaught')||'[]'));
+let balls=Number(localStorage.getItem('gpsDexBalls')||20),xp=Number(localStorage.getItem('gpsDexXp')||0);
+let player=null,encounter=null,markers=[],map=null,playerMarker=null,rangeCircle=null,watchId=null;
+function level(){return Math.floor(xp/100)+1}
+function save(){localStorage.setItem('gpsDexCaught',JSON.stringify([...caught]));localStorage.setItem('gpsDexBalls',balls);localStorage.setItem('gpsDexXp',xp)}
+function stats(){$('level').textContent=level();$('caught').textContent=caught.size;$('balls').textContent=balls;$('dexCount').textContent=`${caught.size} / 1025`}
+function sprite(id){return `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${id}.png`}
+function nameFor(id){return species[id-1]?.name||`#${id}`}
+function pretty(s){return s.replace(/-/g,' ').replace(/\b\w/g,c=>c.toUpperCase())}
+async function loadDex(){
+ try{
+  const r=await fetch(API+'pokemon-species?limit=1025');if(!r.ok)throw Error('API 응답 오류');
+  const d=await r.json();species=d.results;
+  renderDex();
+ }catch(e){$('dexGrid').innerHTML='<div class="muted">도감 데이터를 불러오지 못했습니다. 인터넷 연결을 확인하고 새로고침해 주세요.</div>'}
+}
+function renderDex(){
+ const q=$('search').value.trim().toLowerCase();
+ let ids=Array.from({length:1025},(_,i)=>i+1).filter(id=>!q||String(id).includes(q)||nameFor(id).includes(q));
+ $('dexGrid').innerHTML=ids.map(id=>{
+  const got=caught.has(id),n=pretty(nameFor(id));
+  return `<div class="dexitem" title="${n}"><img loading="lazy" src="${sprite(id)}" onerror="this.style.opacity='.15'"><b>#${String(id).padStart(4,'0')} ${got?n:'???'}</b><small>${got?'포획 완료':'미발견'}</small></div>`
+ }).join('');
+ stats();
+}
+$('search').addEventListener('input',renderDex);$('allBtn').onclick=()=>{$('search').value='';renderDex()};
+map=L.map('map',{zoomControl:false}).setView([37.5665,126.978],15);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'}).addTo(map);
+L.control.zoom({position:'bottomright'}).addTo(map);
+function setPosition(lat,lon){
+ player={lat,lon};
+ if(!playerMarker)playerMarker=L.circleMarker([lat,lon],{radius:9,color:'#fff',weight:3,fillColor:'#2387ee',fillOpacity:1}).addTo(map).bindPopup('내 위치');
+ else playerMarker.setLatLng([lat,lon]);
+ if(!rangeCircle)rangeCircle=L.circle([lat,lon],{radius:180,color:'#5cc58a',fillOpacity:.07,weight:1}).addTo(map);
+ else rangeCircle.setLatLng([lat,lon]);
+ map.setView([lat,lon],16);
+ $('gpsStatus').textContent='위치 확인 완료';
+}
+function gps(){
+ if(!navigator.geolocation){$('gpsStatus').textContent='GPS 미지원';return}
+ $('gpsStatus').textContent='위치 확인 중...';
+ navigator.geolocation.getCurrentPosition(pos=>{
+  setPosition(pos.coords.latitude,pos.coords.longitude);
+  if(watchId===null)watchId=navigator.geolocation.watchPosition(p=>setPosition(p.coords.latitude,p.coords.longitude),()=>{}, {enableHighAccuracy:true,maximumAge:10000});
+  spawnNearby();
+ },err=>{$('gpsStatus').textContent=err.code===1?'위치 권한 거부':'GPS 위치 확인 실패';alert('위치 권한을 허용해 주세요. HTTPS 주소에서 실행해야 GPS가 작동합니다.')},{enableHighAccuracy:true,timeout:15000,maximumAge:10000});
+}
+function spawnNearby(){
+ if(!player){gps();return}
+ markers.forEach(m=>map.removeLayer(m));markers=[];
+ const ids=new Set();while(ids.size<7)ids.add(1+Math.floor(Math.random()*1025));
+ for(const id of ids){
+  const angle=Math.random()*Math.PI*2,dist=35+Math.random()*145;
+  const lat=player.lat+(Math.cos(angle)*dist)/111320;
+  const lon=player.lon+(Math.sin(angle)*dist)/(111320*Math.cos(player.lat*Math.PI/180));
+  const icon=L.divIcon({className:'',html:`<div style="background:#fff;border:2px solid #e04b4b;border-radius:50%;width:38px;height:38px;display:grid;place-items:center;font-size:21px;box-shadow:0 2px 8px #0008">🔴</div>`,iconSize:[38,38],iconAnchor:[19,19]});
+  const m=L.marker([lat,lon],{icon}).addTo(map).bindPopup(`<b>#${id} ${pretty(nameFor(id))}</b><br><button onclick="window.__encounter(${id})">조우하기</button>`);
+  markers.push(m);
+ }
+ $('gpsStatus').textContent='주변 몬스터 '+ids.size+'마리 발견';
+}
+window.__encounter=async id=>{
+ const m=await fetch(API+`pokemon/${id}`).then(r=>r.json()).catch(()=>null);
+ if(!m){alert('몬스터 정보를 불러오지 못했습니다.');return}
+ const sp=await fetch(API+`pokemon-species/${id}`).then(r=>r.json()).catch(()=>null);
+ const ko=sp?.names?.find(n=>n.language.name==='ko')?.name;
+ encounter={id,name:ko||pretty(m.name),english:m.name,types:m.types.map(t=>t.type.name),base:m.base_experience||50};
+ $('encounter').style.display='block';$('encName').textContent=encounter.name;$('encNum').textContent='#'+String(id).padStart(4,'0');
+ $('encImg').src=sprite(id);$('encInfo').textContent='속성: '+encounter.types.join(', ')+' · 기본 경험치 '+encounter.base;
+ const rate=Math.max(12,Math.min(88,Math.round(75-m.base_experience/5)));$('catchRate').textContent='포획률 '+rate+'%';encounter.rate=rate;
+ $('message').textContent='야생 '+encounter.name+'이(가) 나타났다!';
+ $('encounter').scrollIntoView({behavior:'smooth',block:'start'});
+ window.__catchChance=rate;
+};
+$('gpsBtn').onclick=gps;$('spawnBtn').onclick=spawnNearby;
+$('throwBtn').onclick=()=>{
+ if(!encounter)return;if(balls<=0){$('message').textContent='몬스터볼이 부족합니다!';return}
+ balls--;const success=Math.random()*100<encounter.rate;
+ if(success){caught.add(encounter.id);xp+=25;save();$('message').textContent=`✨ 포획 성공! ${encounter.name} 도감을 등록했습니다!`;markers.forEach(m=>map.removeLayer(m));markers=[];stats();renderDex()}
+ else{$('message').textContent=`앗! ${encounter.name}이(가) 몬스터볼에서 빠져나왔습니다! 다시 도전하세요.`}
+ stats();
+};
+$('runBtn').onclick=()=>{$('message').textContent='무사히 도망쳤습니다.';encounter=null;$('encounter').style.display='none'};
+const canvas=$('three');let renderer,scene,camera,ball,anim;
+try{
+ renderer=new THREE.WebGLRenderer({canvas,alpha:true,antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(canvas.clientWidth||320,190,false);
+ scene=new THREE.Scene();camera=new THREE.PerspectiveCamera(40,(canvas.clientWidth||320)/190,.1,100);camera.position.set(0,1.3,5);
+ scene.add(new THREE.HemisphereLight(0xffffff,0x334433,2));
+ const light=new THREE.DirectionalLight(0xffffff,2);light.position.set(3,4,5);scene.add(light);
+ const geo=new THREE.SphereGeometry(.65,32,24);
+ const top=new THREE.Mesh(new THREE.SphereGeometry(.65,32,24,0,Math.PI*2,0,Math.PI/2),new THREE.MeshStandardMaterial({color:0xe63c43,roughness:.4}));
+ const bottom=new THREE.Mesh(new THREE.SphereGeometry(.65,32,24,0,Math.PI*2,Math.PI/2,Math.PI/2),new THREE.MeshStandardMaterial({color:0xf2f2e8,roughness:.4}));
+ ball=new THREE.Group();ball.add(top,bottom);const band=new THREE.Mesh(new THREE.TorusGeometry(.65,.045,10,48),new THREE.MeshStandardMaterial({color:0x242424}));band.rotation.x=Math.PI/2;ball.add(band);
+ const button=new THREE.Mesh(new THREE.CylinderGeometry(.15,.15,.09,24),new THREE.MeshStandardMaterial({color:0xffffff}));button.rotation.x=Math.PI/2;button.position.z=.64;ball.add(button);scene.add(ball);
+ const floor=new THREE.Mesh(new THREE.CircleGeometry(1.4,48),new THREE.MeshBasicMaterial({color:0x5cc58a,transparent:true,opacity:.12}));floor.rotation.x=-Math.PI/2;floor.position.y=-1;scene.add(floor);
+ const tick=()=>{anim=requestAnimationFrame(tick);ball.rotation.y+=.012;ball.position.y=Math.sin(Date.now()*.0015)*.12;renderer.render(scene,camera)};tick();
+}catch(e){canvas.style.display='none'}
+window.addEventListener('resize',()=>{if(renderer){renderer.setSize(canvas.clientWidth,190,false);camera.aspect=canvas.clientWidth/190;camera.updateProjectionMatrix()}});
+stats();loadDex();
+</script>
+</body></html>
